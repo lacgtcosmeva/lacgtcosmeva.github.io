@@ -253,7 +253,12 @@ ul {
   font-weight: 700;
 }
 
+.year-label {
+  overflow-wrap: anywhere;
+}
+
 .year-count {
+  flex: 0 0 auto;
   font-size: 0.8rem;
   font-weight: 400;
   color: var(--muted);

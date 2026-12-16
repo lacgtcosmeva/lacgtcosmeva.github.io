@@ -19,40 +19,62 @@ const tractLists = new Map()
 const yearButtons = new Map()
 const yearCounts = new Map()
 
-function createYearNav() {
-  for (let year = currentYear; year >= MIN_TRACT_YEAR; year--) {
-    const key = String(year)
+function getOrCreateYearEntry(key) {
+  if (yearButtons.has(key)) return
 
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'year-btn'
-    button.dataset.year = key
-    button.disabled = true
-    button.setAttribute('aria-pressed', 'false')
-    button.setAttribute('aria-label', key)
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'year-btn'
+  button.dataset.year = key
+  button.disabled = true
+  button.setAttribute('aria-pressed', 'false')
+  button.setAttribute('aria-label', key)
 
-    const label = document.createElement('span')
-    label.textContent = key
+  const label = document.createElement('span')
+  label.className = 'year-label'
+  label.textContent = key
 
-    const count = document.createElement('span')
-    count.className = 'year-count'
-    count.setAttribute('aria-hidden', 'true')
+  const count = document.createElement('span')
+  count.className = 'year-count'
+  count.setAttribute('aria-hidden', 'true')
 
-    button.append(label, count)
-    button.addEventListener('click', () => selectYear(key))
+  button.append(label, count)
+  button.addEventListener('click', () => selectYear(key))
 
-    yearsNav.appendChild(button)
-    yearButtons.set(key, button)
-    yearCounts.set(key, count)
+  yearsNav.appendChild(button)
+  yearButtons.set(key, button)
+  yearCounts.set(key, count)
 
-    const list = document.createElement('ul')
-    list.className = 'list-content tracts hidden'
-    list.dataset.year = key
-    tractsList.appendChild(list)
-    tractLists.set(key, list)
+  const list = document.createElement('ul')
+  list.className = 'list-content tracts hidden'
+  list.dataset.year = key
+  tractsList.appendChild(list)
+  tractLists.set(key, list)
+}
+
+function tractFolderYear(key) {
+  const match = /^(\d{4})/.exec(key)
+  return match ? Number(match[1]) : -Infinity
+}
+
+function sortYearKeys(a, b) {
+  const yearA = tractFolderYear(a)
+  const yearB = tractFolderYear(b)
+  if (yearA !== yearB) return yearB - yearA
+  return b.localeCompare(a, 'fr', { numeric: true })
+}
+
+function syncYearNav(years) {
+  for (const key of years) getOrCreateYearEntry(key)
+
+  const buttonFragment = document.createDocumentFragment()
+  const listFragment = document.createDocumentFragment()
+  for (const key of years) {
+    buttonFragment.appendChild(yearButtons.get(key))
+    listFragment.appendChild(tractLists.get(key))
   }
-
-  yearsNav.addEventListener('keydown', handleYearKeydown)
+  yearsNav.appendChild(buttonFragment)
+  tractsList.appendChild(listFragment)
 }
 
 function selectYear(year) {
@@ -70,7 +92,7 @@ function handleYearKeydown(event) {
   const currentButton = event.target.closest('.year-btn')
   if (!currentButton || currentButton.disabled) return
 
-  const buttons = [...yearButtons.values()]
+  const buttons = [...yearsNav.querySelectorAll('.year-btn')]
   const currentIndex = buttons.indexOf(currentButton)
   let nextIndex
 
@@ -164,20 +186,18 @@ async function loadDocuments() {
 
     const buckets = new Map()
     for (const name of CATEGORIES) buckets.set(name, [])
-    for (const year of tractLists.keys()) buckets.set(`tracts-${year}`, [])
+
+    const tractFolders = new Map()
 
     for (const entry of data.tree) {
       if (entry.type !== 'blob') continue
       const path = entry.path
 
-      const tractMatch = /^documents\/tracts\/(\d{4})\/(.+)$/.exec(path)
+      const tractMatch = /^documents\/tracts\/([^/]+)\/(.+)$/.exec(path)
       if (tractMatch) {
-        const bucket = buckets.get(`tracts-${tractMatch[1]}`)
-        if (bucket) {
-          bucket.push({ path, label: tractMatch[2] })
-        } else {
-          console.warn(`Tract ignoré (année hors plage) : ${path}`)
-        }
+        const [, folder, label] = tractMatch
+        if (!tractFolders.has(folder)) tractFolders.set(folder, [])
+        tractFolders.get(folder).push({ path, label })
         continue
       }
 
@@ -199,11 +219,16 @@ async function loadDocuments() {
       fillList(categoryLists[name], entries, 'Aucun document pour le moment.')
     }
 
-    let latestYearWithTracts = null
-    const yearsDescending = [...tractLists.keys()].sort((a, b) => Number(b) - Number(a))
+    const years = new Set()
+    for (let year = currentYear; year >= MIN_TRACT_YEAR; year--) years.add(String(year))
+    for (const folder of tractFolders.keys()) years.add(folder)
 
+    const yearsDescending = [...years].sort(sortYearKeys)
+    syncYearNav(yearsDescending)
+
+    let latestYearWithTracts = null
     for (const year of yearsDescending) {
-      const entries = buckets.get(`tracts-${year}`).sort(sortByLabel)
+      const entries = (tractFolders.get(year) ?? []).sort(sortByLabel)
       const count = entries.length
 
       yearCounts.get(year).textContent = count > 0 ? String(count) : ''
@@ -225,6 +250,10 @@ async function loadDocuments() {
   }
 }
 
-createYearNav()
+const defaultYears = []
+for (let year = currentYear; year >= MIN_TRACT_YEAR; year--) defaultYears.push(String(year))
+
+syncYearNav(defaultYears)
+yearsNav.addEventListener('keydown', handleYearKeydown)
 selectYear(String(currentYear))
 loadDocuments()
