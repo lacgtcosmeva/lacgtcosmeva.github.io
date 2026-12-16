@@ -1,58 +1,230 @@
-let api_url = 'https://api.github.com/repos/lacgtcosmeva/documents/git/trees/main?recursive=1'
-let file_url = 'https://github.com/lacgtcosmeva/documents/raw/main/'
+const API_URL = 'https://api.github.com/repos/lacgtcosmeva/documents/git/trees/main?recursive=1'
+const FILE_URL = 'https://github.com/lacgtcosmeva/documents/raw/main/'
+const DOCUMENTS_URL = 'https://github.com/lacgtcosmeva/documents/tree/main/documents'
+const MIN_TRACT_YEAR = 2014
+const CATEGORIES = ['historique', 'statuts', 'comptes', 'brochures']
 
-function error() {
-	document.getElementById("file-loading").innerHTML = '<a href="https://github.com/lacgtcosmeva/lacgtcosmeva.github.io/tree/main/documents"><br>Network Error. clicker ici pour voir les fichiers</a>'
-}
-
-let tractsYear = document.getElementById("tracts-year")
-let content = document.querySelector('.card > .tractslist.list-content')
 const currentYear = new Date().getFullYear()
-tractsYear.value = 2014
-while (tractsYear.value <= currentYear) {
-	content.innerHTML += `<ul class="list-content tracts tracts${tractsYear.value}"></ul>`
-	tractsYear.valueAsNumber++
-}
-tractsYear.max = currentYear
-tractsYear.value = currentYear
-function changetracts() {
-	if (tractsYear.value < tractsYear.min) {
-		tractsYear.value = tractsYear.min
-	} else if (tractsYear.value > currentYear) {
-		tractsYear.value = currentYear
-	}
-	document.querySelectorAll(".tracts").forEach(e => {
-		e.className += " hidden"
-	}) 
-	document.querySelector(".tracts"+tractsYear.value).classList.remove("hidden")
+
+const categoryLists = {}
+for (const name of CATEGORIES) {
+  categoryLists[name] = document.querySelector(`.list-content.${name}`)
 }
 
-try {
-	fetch(api_url).then(response =>  {
-		if(response.ok) {
-			response.json().then(data => {
-				for (classname of [ "historique", "statuts", "comptes", "tracts", "brochures" ]) {
-					for (let file = 0; file < data.tree.length; file++) {
-						if (RegExp("^documents/" + classname + "/").test(data.tree[file].path) && data.tree[file].type == "blob") {
-							let link_shown = data.tree[file].path
-							let link_href = link_shown.replace(/ /g, "%20")
-							link_shown = link_shown.replace("documents/" + classname + "/", "")
-							if (classname == "tracts") {
-								document.getElementsByClassName(classname+data.tree[file].path.split("/")[2])[0].innerHTML  += `<li><a target="_blank" href=${file_url}${link_href}>${link_shown}</a></li>`
-							} else {
-								document.getElementsByClassName(classname)[0].innerHTML  += `<li><a target="_blank" href=${file_url}${link_href}>${link_shown}</a></li>`
-							}
-						}
-					}
-				}
-				changetracts()
-				document.getElementById("file-loading").innerHTML = ""
-			});
-		} else {
-			error()
-		}
-	})
-		.catch(function(error) {
-			error()
-		});
-} catch(e) { error() }
+const tractsList = document.querySelector('.tractslist')
+const yearsNav = document.getElementById('tracts-years')
+const statusMessage = document.getElementById('file-loading')
+
+const tractLists = new Map()
+const yearButtons = new Map()
+const yearCounts = new Map()
+
+function createYearNav() {
+  for (let year = currentYear; year >= MIN_TRACT_YEAR; year--) {
+    const key = String(year)
+
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'year-btn'
+    button.dataset.year = key
+    button.disabled = true
+    button.setAttribute('aria-pressed', 'false')
+    button.setAttribute('aria-label', key)
+
+    const label = document.createElement('span')
+    label.textContent = key
+
+    const count = document.createElement('span')
+    count.className = 'year-count'
+    count.setAttribute('aria-hidden', 'true')
+
+    button.append(label, count)
+    button.addEventListener('click', () => selectYear(key))
+
+    yearsNav.appendChild(button)
+    yearButtons.set(key, button)
+    yearCounts.set(key, count)
+
+    const list = document.createElement('ul')
+    list.className = 'list-content tracts hidden'
+    list.dataset.year = key
+    tractsList.appendChild(list)
+    tractLists.set(key, list)
+  }
+
+  yearsNav.addEventListener('keydown', handleYearKeydown)
+}
+
+function selectYear(year) {
+  for (const [key, button] of yearButtons) {
+    const isActive = key === year
+    button.setAttribute('aria-pressed', String(isActive))
+    button.tabIndex = isActive ? 0 : -1
+  }
+  for (const [key, list] of tractLists) {
+    list.classList.toggle('hidden', key !== year)
+  }
+}
+
+function handleYearKeydown(event) {
+  const currentButton = event.target.closest('.year-btn')
+  if (!currentButton || currentButton.disabled) return
+
+  const buttons = [...yearButtons.values()]
+  const currentIndex = buttons.indexOf(currentButton)
+  let nextIndex
+
+  switch (event.key) {
+    case 'ArrowDown':
+    case 'ArrowRight':
+      nextIndex = (currentIndex + 1) % buttons.length
+      break
+    case 'ArrowUp':
+    case 'ArrowLeft':
+      nextIndex = (currentIndex - 1 + buttons.length) % buttons.length
+      break
+    case 'Home':
+      nextIndex = 0
+      break
+    case 'End':
+      nextIndex = buttons.length - 1
+      break
+    default:
+      return
+  }
+
+  event.preventDefault()
+  const nextButton = buttons[nextIndex]
+  nextButton.focus()
+  selectYear(nextButton.dataset.year)
+}
+
+function createLinkItem(path, label) {
+  const li = document.createElement('li')
+  const a = document.createElement('a')
+
+  a.target = '_blank'
+  a.rel = 'noopener'
+  a.href = FILE_URL + path.split('/').map(encodeURIComponent).join('/')
+  a.textContent = label
+
+  li.appendChild(a)
+  return li
+}
+
+function fillList(list, entries, emptyMessage) {
+  if (entries.length === 0) {
+    const empty = document.createElement('li')
+    empty.className = 'empty-state'
+    empty.textContent = emptyMessage
+    list.appendChild(empty)
+    return
+  }
+
+  const fragment = document.createDocumentFragment()
+  for (const entry of entries) {
+    fragment.appendChild(createLinkItem(entry.path, entry.label))
+  }
+  list.appendChild(fragment)
+}
+
+function showError() {
+  statusMessage.hidden = false
+  statusMessage.classList.add('error')
+  statusMessage.textContent = 'Impossible de charger les documents. '
+
+  const link = document.createElement('a')
+  link.href = DOCUMENTS_URL
+  link.target = '_blank'
+  link.rel = 'noopener'
+  link.textContent = 'Consulter les fichiers sur GitHub'
+
+  statusMessage.append(link, '.')
+
+  for (const list of tractLists.values()) {
+    if (list.children.length === 0) {
+      fillList(list, [], 'Impossible de charger les tracts.')
+    }
+  }
+}
+
+async function loadDocuments() {
+  statusMessage.textContent = 'Chargement des documents…'
+
+  try {
+    const response = await fetch(API_URL)
+    if (!response.ok) {
+      throw new Error(`Requête échouée (${response.status})`)
+    }
+
+    const data = await response.json()
+    if (!Array.isArray(data.tree)) {
+      throw new Error('Réponse inattendue')
+    }
+
+    const buckets = new Map()
+    for (const name of CATEGORIES) buckets.set(name, [])
+    for (const year of tractLists.keys()) buckets.set(`tracts-${year}`, [])
+
+    for (const entry of data.tree) {
+      if (entry.type !== 'blob') continue
+      const path = entry.path
+
+      const tractMatch = /^documents\/tracts\/(\d{4})\/(.+)$/.exec(path)
+      if (tractMatch) {
+        const bucket = buckets.get(`tracts-${tractMatch[1]}`)
+        if (bucket) {
+          bucket.push({ path, label: tractMatch[2] })
+        } else {
+          console.warn(`Tract ignoré (année hors plage) : ${path}`)
+        }
+        continue
+      }
+
+      for (const name of CATEGORIES) {
+        const prefix = `documents/${name}/`
+        if (path.startsWith(prefix)) {
+          const bucket = buckets.get(name)
+          if (bucket) bucket.push({ path, label: path.slice(prefix.length) })
+          break
+        }
+      }
+    }
+
+    const sortByLabel = (a, b) =>
+      a.label.localeCompare(b.label, 'fr', { numeric: true, sensitivity: 'base' })
+
+    for (const name of CATEGORIES) {
+      const entries = buckets.get(name).sort(sortByLabel)
+      fillList(categoryLists[name], entries, 'Aucun document pour le moment.')
+    }
+
+    let latestYearWithTracts = null
+    const yearsDescending = [...tractLists.keys()].sort((a, b) => Number(b) - Number(a))
+
+    for (const year of yearsDescending) {
+      const entries = buckets.get(`tracts-${year}`).sort(sortByLabel)
+      const count = entries.length
+
+      yearCounts.get(year).textContent = count > 0 ? String(count) : ''
+      yearButtons.get(year).setAttribute(
+        'aria-label',
+        count === 0 ? `${year}, aucun tract` : `${year}, ${count} tract${count > 1 ? 's' : ''}`
+      )
+
+      if (count > 0 && latestYearWithTracts === null) latestYearWithTracts = year
+      fillList(tractLists.get(year), entries, 'Aucun tract publié pour cette année.')
+    }
+
+    for (const button of yearButtons.values()) button.disabled = false
+    selectYear(latestYearWithTracts ?? String(currentYear))
+    statusMessage.hidden = true
+  } catch (error) {
+    console.error('Impossible de charger les documents', error)
+    showError()
+  }
+}
+
+createYearNav()
+selectYear(String(currentYear))
+loadDocuments()
